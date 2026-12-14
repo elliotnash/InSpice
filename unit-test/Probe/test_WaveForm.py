@@ -177,6 +177,30 @@ class TestNoiseAnalysis(unittest.TestCase):
 
 ####################################################################################################
 
+class TestWaveFormOperandOrder(unittest.TestCase):
+
+    """Numpy calls the subclass first, thus UnitValues - WaveForm is handled by the WaveForm."""
+
+    def test(self):
+        array = np.array([1., 2., 4.])
+        abscissa = np.arange(3)
+        waveform = WaveForm.from_unit_values('foo', u_V(array), abscissa=abscissa)
+        values = u_V(np.array([10., 20., 30.]))
+        for result, expected in (
+                (2 * waveform, 2 * array),
+                (2 / waveform, 2 / array),
+                (5@u_V - waveform, 5 - array),
+                (values - waveform, np.array(values) - array),
+                (values / waveform, np.array(values) / array),
+                (u_A(np.array(values)) * waveform, np.array(values) * array),
+        ):
+            self.assertIsInstance(result, WaveForm)
+            self.assertIs(result.abscissa, abscissa)
+            np_test.assert_allclose(np.array(result), expected)
+        self.assertEqual((u_A(np.array(values)) * waveform).unit, u_W(0).unit)
+
+####################################################################################################
+
 class TestUnitLessWaveForm(unittest.TestCase):
 
     """The noise densities have no unit."""

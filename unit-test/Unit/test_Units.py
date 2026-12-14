@@ -345,6 +345,46 @@ class TestUnits(unittest.TestCase):
         with self.assertRaises(UnitError):
             volts + 1@u_mA
 
+    ##############################################
+
+    def test_numpy_operand_order(self):
+
+        array = np.array([1., 2., 4.])
+        other = np.array([10., 20., 30.])
+        volts = u_V(array)
+        millivolts = u_mV(array)
+
+        # number and array without unit
+        for left in (2, 2.5, np.float64(2), other):
+            self.assert_values(left * volts, left * array, 'V')
+            self.assert_values(left * millivolts, left * array, 'mV')
+            for values, scale in ((volts, 1), (millivolts, 1e-3)):
+                result = left / values
+                self.assertEqual(result.unit, u_V(0).unit.reciprocal())
+                np_test.assert_allclose(np.array(result), left / (array * scale))
+            for function in (np.add, np.subtract, np.maximum):
+                with self.assertRaises(ValueError):
+                    function(left, volts)
+                with self.assertRaises(ValueError):
+                    function(volts, left)
+
+        # value with a unit
+        self.assert_values(5@u_V - volts, 5 - array, 'V')
+        self.assert_values(5000@u_mV - volts, 5 - array, 'V')
+        self.assert_values(5@u_V + millivolts, 5000 + array, 'mV')
+        self.assert_values((2@u_A) * volts, 2 * array, 'W')
+        self.assert_values((2@u_mA) * volts, 2e-3 * array, 'W')
+        self.assert_values((2@u_V) / u_A(array), 2 / array, 'Ω')
+        self.assert_values((2@u_V) * u_A(np.array([3.])), [6], 'W')   # size 1, e.g. an operating point
+        self.assert_values(sum([volts, volts], 0@u_V), 2 * array, 'V')
+        with self.assertRaises(UnitError):
+            2@u_A - volts
+
+        # output argument
+        result = np.array(other)
+        result *= volts
+        np_test.assert_allclose(result, other * array)
+
 ####################################################################################################
 
 if __name__ == '__main__':

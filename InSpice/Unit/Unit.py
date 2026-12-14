@@ -1012,6 +1012,8 @@ class UnitValue:   # numbers.Real
 
     def __add__(self, other):
         """self + other"""
+        if isinstance(other, UnitValues):
+            return NotImplemented   # see UnitValues.__array_ufunc__
         if isinstance(other, UnitValue):
             self._check_unit(other)
             new_obj = self.clone()
@@ -1050,6 +1052,8 @@ class UnitValue:   # numbers.Real
 
     def __sub__(self, other):
         """self - other"""
+        if isinstance(other, UnitValues):
+            return NotImplemented   # see UnitValues.__array_ufunc__
         if isinstance(other, UnitValue):
             self._check_unit(other)
             new_obj = self.clone()
@@ -1076,6 +1080,8 @@ class UnitValue:   # numbers.Real
 
     def __mul__(self, other):
         """self * other"""
+        if isinstance(other, UnitValues):
+            return NotImplemented   # see UnitValues.__array_ufunc__
         if isinstance(other, UnitValue):
             equivalent_unit = self.unit.multiply(other.unit, True)
             value = float(self) * float(other)
@@ -1113,6 +1119,8 @@ class UnitValue:   # numbers.Real
 
     def __floordiv__(self, other):
         """self // other """
+        if isinstance(other, UnitValues):
+            return NotImplemented   # see UnitValues.__array_ufunc__
         if isinstance(other, UnitValue):
             equivalent_unit = self.unit.divide(other.unit, True)
             value = float(self) // float(other)
@@ -1149,6 +1157,8 @@ class UnitValue:   # numbers.Real
 
     def __truediv__(self, other):
         """self / other"""
+        if isinstance(other, UnitValues):
+            return NotImplemented   # see UnitValues.__array_ufunc__
         if isinstance(other, UnitValue):
             equivalent_unit = self.unit.divide(other.unit, True)
             value = float(self) / float(other)
@@ -1604,19 +1614,16 @@ class UnitValues(np.ndarray):
                     for input_ in inputs]
         #
         elif conversion in (self.CONVERSION.UNIT_MATCH, self.CONVERSION.UNIT_MATCH_NO_OUT_CAST):
-            # len(inputs) == 2
-            other = inputs[1]
-            if isinstance(other, (UnitValues, UnitValue)):
-                self._check_unit(other)
-                args.append(self.as_ndarray())
-                nd_other = self._convert_value(other)
-                if isinstance(other, UnitValues):
-                    nd_other = nd_other.as_ndarray()
-                elif isinstance(other, UnitValue):
-                    nd_other = nd_other.value   # float() would apply the scale of other again
-                args.append(nd_other)
-            else:
-                raise ValueError
+            # self can be any of the inputs
+            for input_ in inputs:
+                if not isinstance(input_, (UnitValues, UnitValue)):
+                    raise ValueError(f"{ufunc.__name__} requires operands with the same unit, got {input_!r}")
+                # Convert to the power of self
+                value = self._convert_value(input_)
+                if isinstance(value, UnitValues):
+                    args.append(value.as_ndarray())
+                else:
+                    args.append(value.value)   # float() would apply the scale of input_ again
         #
         elif conversion == self.CONVERSION.NEW_UNIT:
             if len(inputs) == 1:
@@ -1633,24 +1640,36 @@ class UnitValues(np.ndarray):
                     raise NotImplementedError
                 args.append(self.as_ndarray(True))
             elif len(inputs) == 2:
-                other = inputs[1]
-                if isinstance(other, (UnitValues, UnitValue)):
+                # self can be any of the inputs, and the order matters for the division
+                left, right = inputs
+                left_has_unit, right_has_unit = [isinstance(input_, (UnitValues, UnitValue)) for input_ in inputs]
+                is_division = ufunc in (np.divide, np.true_divide, np.floor_divide)
+                if left_has_unit and right_has_unit:
                     if ufunc == np.multiply:
-                        prefixed_unit = self.unit.multiply(other.unit, True)
-                    elif ufunc in (np.divide, np.true_divide, np.floor_divide):
-                        prefixed_unit = self.unit.divide(other.unit, True)
+                        prefixed_unit = left.unit.multiply(right.unit, True)
+                    elif is_division:
+                        prefixed_unit = left.unit.divide(right.unit, True)
                     else:
                         raise NotImplementedError
-                    args.append(self.as_ndarray(True))
-                    if isinstance(other, UnitValue):
-                        args.append(float(other))
-                    else:
-                        args.append(other.as_ndarray(True))
-                elif ufunc in (np.multiply, np.divide, np.true_divide, np.floor_divide, np.power):
+                    for input_ in inputs:
+                        if isinstance(input_, UnitValue):
+                            args.append(float(input_))
+                        else:
+                            args.append(input_.as_ndarray(True))
+                elif left_has_unit:
+                    # e.g. waveform * 2, keep the prefix
                     if ufunc == np.power:
-                        prefixed_unit = self.unit.power(other, True)
-                    args.append(self.as_ndarray())
-                    args.append(other)
+                        prefixed_unit = self.unit.power(right, True)
+                    elif not (ufunc == np.multiply or is_division):
+                        raise NotImplementedError
+                    args = [self.as_ndarray(), right]
+                elif ufunc == np.multiply:
+                    # e.g. 2 * waveform, keep the prefix
+                    args = [left, self.as_ndarray()]
+                elif is_division:
+                    # e.g. 2 / waveform
+                    prefixed_unit = self.unit.reciprocal(True)
+                    args = [left, self.as_ndarray(True)]
                 else:
                     raise NotImplementedError
             else:
