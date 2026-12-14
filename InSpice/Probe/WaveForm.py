@@ -465,16 +465,28 @@ class NoiseAnalysis(Analysis):
     ``inoise_spectrum`` / ``onoise_spectrum`` waveforms. For the integrated
     plot (``noise2``) :attr:`frequency` is ``None`` and :attr:`nodes`
     contains the scalar ``inoise_total`` / ``onoise_total`` waveforms.
+
+    A noise simulation returns the integrated plot, and :attr:`spectrum` gives
+    the corresponding spectral-density plot::
+
+        analysis = simulation.noise(...)
+        analysis.onoise_total
+        analysis.spectrum.frequency
+        analysis.spectrum.onoise_spectrum
+
+    A simulation at a single frequency has only a spectral-density plot, which
+    is thus returned instead.
     """
 
     ##############################################
 
-    def __init__(self, simulation, nodes, branches, internal_parameters, frequency=None):
+    def __init__(self, simulation, nodes, branches, internal_parameters, frequency=None, spectrum=None):
         super().__init__(
             simulation=simulation, nodes=nodes, branches=branches,
             internal_parameters=internal_parameters,
         )
         self._frequency = frequency
+        self._spectrum = spectrum
 
     ##############################################
 
@@ -482,6 +494,16 @@ class NoiseAnalysis(Analysis):
     def frequency(self):
         """Numpy array for the frequency abscissa, or ``None`` for the integrated plot."""
         return self._frequency
+
+    ##############################################
+
+    @property
+    def spectrum(self):
+        """:class:`NoiseAnalysis` for the spectral-density plot, which is this instance when it has a
+        frequency abscissa, or ``None`` if it is not available."""
+        if self._frequency is not None:
+            return self
+        return self._spectrum
 
 ####################################################################################################
 

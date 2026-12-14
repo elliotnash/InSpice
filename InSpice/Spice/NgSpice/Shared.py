@@ -160,7 +160,8 @@ class Vector:
         self._type = type_
         self._data = data
         self._unit = ngspice_shared.type_to_unit(type_)
-        if self._unit is None:
+        # There is no unit for the noise densities
+        if self._unit is None and not str(type_).endswith('_density'):
             self._logger.warning(f'Unit is None for {self._name} {self._type}')
 
     ##############################################
@@ -197,8 +198,8 @@ class Vector:
         if self.is_voltage_node and self._name.startswith('V('):
             return self._name[2:-1]
         elif self.is_branch_current:
-            # return self._name.replace('#branch', '')
-            return self._name[:-7]
+            # The input noise current inoise_total doesn't have this suffix
+            return self._name.removesuffix('#branch')
         else:
             return self._name
 
@@ -381,8 +382,11 @@ class Plot(dict):
         # vectors. Handle both plot shapes by classifying voltage/current and their
         # density counterparts together, and pull out the frequency vector if present.
         frequency = None
+        spectrum = None
         if 'frequency' in self:
             frequency = self['frequency'].to_waveform(to_real=True)
+        else:
+            spectrum = self._noise_spectrum()
 
         st = None
         for variable in self.values():
@@ -410,7 +414,21 @@ class Plot(dict):
             nodes=nodes,
             branches=branches,
             internal_parameters=self.internal_parameters(),
+            spectrum=spectrum,
         )
+
+    ##############################################
+
+    def _noise_spectrum(self):
+        """Return the analysis of the spectral plot which precedes this integrated noise plot."""
+        if not self:
+            return None
+        ngspice_shared = next(iter(self.values()))._ngspice_shared
+        number = int(self.plot_name.removeprefix('noise'))
+        plot_name = f'noise{number - 1}'
+        if plot_name not in ngspice_shared.plot_names:
+            return None
+        return ngspice_shared.plot(self._simulation, plot_name).to_analysis()
 
     ##############################################
 

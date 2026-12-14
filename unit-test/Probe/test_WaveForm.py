@@ -159,6 +159,22 @@ class TestNoiseAnalysis(unittest.TestCase):
         )
         np_test.assert_array_equal(analysis.frequency, freq)
 
+    def test_spectrum(self):
+        spectrum = NoiseAnalysis(
+            simulation=None, nodes=(), branches=(), internal_parameters=(),
+            frequency=np.logspace(1, 5, 41),
+        )
+        total = NoiseAnalysis(
+            simulation=None, nodes=(), branches=(), internal_parameters=(),
+            spectrum=spectrum,
+        )
+        self.assertIs(total.spectrum, spectrum)
+        self.assertIs(spectrum.spectrum, spectrum)
+
+    def test_spectrum_default_is_none(self):
+        analysis = NoiseAnalysis(simulation=None, nodes=(), branches=(), internal_parameters=())
+        self.assertIsNone(analysis.spectrum)
+
 ####################################################################################################
 
 class TestUnitLessWaveForm(unittest.TestCase):

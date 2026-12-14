@@ -69,13 +69,14 @@ class VariableAbc:
 
     ##############################################
 
-    def __init__(self, index, name, unit):
+    def __init__(self, index, name, unit, type_=None):
 
         # Fixme: self._ ?
 
         self._index = int(index)
         self.name = str(name)
         self._unit = unit # could be guessed from name also for voltage node and branch current
+        self._type = type_ # type in the header, e.g. voltage
         self.data = None
 
     ##############################################
@@ -285,11 +286,25 @@ class RawFileAbc:
             self._logger.debug(line)
             items = [x.strip() for x in line.split('\t') if x]
             # 0 frequency frequency grid=3
-            index, name, unit = items[:3]
-            #  unit = time, voltage, current
-            unit = self._name_to_unit[unit] # convert to Unit
-            self.variables[name] = self._variable_cls(index, name, unit)
+            index, name, type_ = items[:3]
+            #  type = time, voltage, current
+            unit = self._name_to_unit[type_] # convert to Unit
+            self.variables[name] = self._variable_cls(index, name, unit, type_)
         # self._read_header_field_line(header_line_iterator, 'Binary', has_value=False)
+
+    ##############################################
+
+    @property
+    def number_of_columns(self):
+
+        """ Number of floats for each point in the raw data. """
+
+        if self.flags == 'real':
+            return self.number_of_variables
+        elif self.flags == 'complex':
+            return 2*self.number_of_variables
+        else:
+            raise NotImplementedError
 
     ##############################################
 
@@ -297,13 +312,7 @@ class RawFileAbc:
 
         """ Read the raw data and set the variable values. """
 
-        if self.flags == 'real':
-            number_of_columns = self.number_of_variables
-        elif self.flags == 'complex':
-            number_of_columns = 2*self.number_of_variables
-        else:
-            raise NotImplementedError
-
+        number_of_columns = self.number_of_columns
         input_data = np.frombuffer(raw_data, count=number_of_columns*self.number_of_points, dtype='f8')
         input_data = input_data.reshape((self.number_of_points, number_of_columns))
         input_data = input_data.transpose()

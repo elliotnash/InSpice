@@ -559,7 +559,10 @@ class Simulation:
 
     def _impl_noise(self, output_node, ref_node, src, variation, points, start_frequency, stop_frequency, points_per_summary=None):
 
-        """Perform a Pole-Zero analysis of the circuit.
+        """Perform a noise analysis of the circuit.
+
+        Return the integrated noise, see :class:`InSpice.Probe.WaveForm.NoiseAnalysis`.  The spectral density is
+        available in its *spectrum* attribute.
 
         output_node, ref_node - output node pair.
         src - signal source, typically an ac voltage input.

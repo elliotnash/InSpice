@@ -24,6 +24,7 @@
 
 import os
 
+from InSpice.Probe.WaveForm import NoiseAnalysis
 from ..RawFile import VariableAbc, RawFileAbc
 
 ####################################################################################################
@@ -81,6 +82,24 @@ Frequency, node voltages and source branch currents:
  * v({node})
  * i(v{name})
 
+Noise Analysis
+
+Ngspice writes two plots, where the second one starts at the *Title* line.  The second one is
+missing for a single frequency.  The input noise is a current if the source is a current source.
+
+Noise Spectral Density Curves
+
+ * frequency
+ * onoise_spectrum
+ * inoise_spectrum
+ * onoise_{element}_{contribution}
+
+Integrated Noise
+
+ * v(onoise_total)
+ * v(inoise_total) or i(inoise_total)
+ * v(onoise_total_{element}_{contribution})
+
 Transient Analysis
 Time, node voltages and source branch currents:
 
@@ -117,6 +136,16 @@ class Variable(VariableAbc):
     def is_branch_current(self):
         # source branch current
         return self.name.startswith('i(')
+
+    ##############################################
+
+    def is_voltage_noise(self):
+        return self._type in ('voltage', 'voltage-density') and not self.is_internal_parameter
+
+    ##############################################
+
+    def is_current_noise(self):
+        return self._type in ('current', 'current-density') and not self.is_internal_parameter
 
     ##############################################
 
@@ -167,15 +196,43 @@ class RawFile(RawFileAbc):
 
     _variable_cls = Variable
 
+    # There is no unit for V/sqrt(Hz) and A/sqrt(Hz)
+    _name_to_unit = RawFileAbc._name_to_unit | {
+        'voltage-density': None,
+        'current-density': None,
+    }
+
     ##############################################
 
-    def __init__(self, stdout, number_of_points):
+    @classmethod
+    def read_plots(cls, stdout, numbers_of_points):
+
+        """ Read the successive plots in stdout, where *numbers_of_points* gives the number of points of
+        each plot.
+
+        Return a list of :obj:`RawFile` instances.
+        """
+
+        plots = []
+        for number_of_points in numbers_of_points:
+            plot = cls(stdout, number_of_points, previous_plot=plots[-1] if plots else None)
+            stdout = plot.unread_data
+            plots.append(plot)
+        return plots
+
+    ##############################################
+
+    def __init__(self, stdout, number_of_points, previous_plot=None):
 
         self.number_of_points = number_of_points
+        self._previous_plot = previous_plot
 
         raw_data = self._read_header(stdout)
         self._read_variable_data(raw_data)
         # self._to_analysis()
+
+        # The next plot, if any, follows the data of this one
+        self.unread_data = raw_data[8*self.number_of_columns*self.number_of_points:]
 
         self._simulation = None
 
@@ -193,15 +250,22 @@ class RawFile(RawFileAbc):
         # self._logger.debug(os.linesep + stdout[:raw_data_start].decode('utf-8'))
         header_lines = stdout[:binary_location].splitlines()
         raw_data = stdout[raw_data_start:]
-        # Skip informational "Note:" lines from newer ngspice versions
-        for i, line in enumerate(header_lines):
-            if line.startswith(b'Circuit:'):
-                header_lines = header_lines[i:]
-                break
+        if self._previous_plot is None:
+            # Skip informational "Note:" lines from newer ngspice versions
+            for i, line in enumerate(header_lines):
+                if line.startswith(b'Circuit:'):
+                    header_lines = header_lines[i:]
+                    break
         header_line_iterator = iter(header_lines)
 
-        self.circuit_name = self._read_header_field_line(header_line_iterator, 'Circuit')
-        self.temperature, self.nominal_temperature = self._read_temperature_line(header_line_iterator)
+        if self._previous_plot is None:
+            self.circuit_name = self._read_header_field_line(header_line_iterator, 'Circuit')
+            self.temperature, self.nominal_temperature = self._read_temperature_line(header_line_iterator)
+        else:
+            # These lines are only written for the first plot
+            self.circuit_name = self._previous_plot.circuit_name
+            self.temperature = self._previous_plot.temperature
+            self.nominal_temperature = self._previous_plot.nominal_temperature
         self.warnings, self.title = self._read_messages_and_title(header_line_iterator)
         for warning in self.warnings:
             self._logger.warning(warning)
@@ -253,6 +317,37 @@ class RawFile(RawFileAbc):
         node_translation = {node.lower():node for node in circuit.node_names}
         for variable in self.variables.values():
             variable.fix_case(element_translation, node_translation)
+
+    ##############################################
+
+    def to_analysis(self):
+
+        if self.plot_name.startswith(('Noise Spectral Density Curves', 'Integrated Noise')):
+            return self._to_noise_analysis()
+        else:
+            return super().to_analysis()
+
+    ##############################################
+
+    def _to_noise_analysis(self):
+
+        frequency = None
+        spectrum = None
+        if 'frequency' in self.variables:
+            frequency = self.variables['frequency'].to_waveform(to_real=True)
+        elif self._previous_plot is not None:
+            self._previous_plot.simulation = self.simulation
+            spectrum = self._previous_plot.to_analysis()
+
+        variables = self.variables.values()
+        return NoiseAnalysis(
+            simulation=self.simulation,
+            frequency=frequency,
+            nodes=[variable.to_waveform(frequency) for variable in variables if variable.is_voltage_noise()],
+            branches=[variable.to_waveform(frequency) for variable in variables if variable.is_current_noise()],
+            internal_parameters=self.internal_parameters(),
+            spectrum=spectrum,
+        )
 
     ##############################################
 

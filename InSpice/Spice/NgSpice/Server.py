@@ -32,7 +32,8 @@ the form:
         @@@ \d+ \d+
 
 where the second number is the number of points of the simulation.  Due to the iterative and
-adaptive nature of a transient simulation, the number of points is only known at the end.
+adaptive nature of a transient simulation, the number of points is only known at the end.  There is
+one line for each plot, e.g. a noise simulation writes two plots.
 
 Any line starting with "Error" in the standard output indicates an error in the simulation process.
 The line "run simulation(s) aborted" in the standard error indicates the simulation aborted.
@@ -115,28 +116,28 @@ class SpiceServer:
 
     def _parse_stderr(self, stderr):
 
-        """Parse stderr for warnings and return the number of points."""
+        """Parse stderr for warnings and return the list of the number of points for each plot."""
 
         self._logger.debug(os.linesep + stderr)
 
         stderr_lines = stderr.splitlines()
-        number_of_points = None
+        numbers_of_points = []
         for line in stderr_lines:
             if line.startswith('Warning:'):
                 self._logger.warning(line[len('Warning :'):])
             elif line == 'run simulation(s) aborted':
                 raise NameError('Simulation aborted' + os.linesep + stderr)
             elif line.startswith('@@@'):
-                number_of_points = self._decode_number_of_points(line)
+                numbers_of_points.append(self._decode_number_of_points(line))
 
-        return number_of_points
+        return numbers_of_points
 
     ##############################################
 
     def __call__(self, spice_input):
 
         """Run SPICE in server mode as a subprocess for the given input and return a
-        :obj:`InSpice.RawFile.RawFile` instance.
+        :obj:`InSpice.RawFile.RawFile` instance for the last plot.
 
         """
 
@@ -152,10 +153,10 @@ class SpiceServer:
         stderr = stderr.decode('utf-8')
 
         self._parse_stdout(stdout)
-        number_of_points = self._parse_stderr(stderr)
-        if number_of_points is None:
+        numbers_of_points = self._parse_stderr(stderr)
+        if not numbers_of_points:
             raise NameError('The number of points was not found in the standard error buffer,'
                             ' ngspice returned:' + os.linesep +
                             stderr)
 
-        return RawFile(stdout, number_of_points)
+        return RawFile.read_plots(stdout, numbers_of_points)[-1]

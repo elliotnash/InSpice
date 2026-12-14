@@ -93,6 +93,63 @@ def test_missing_title():
 
 ####################################################################################################
 
+def make_noise_stdout(frequencies, input_type='voltage', totals=True):
+    """Return the stdout for noise, where the densities and the totals have distinct values."""
+    header = NEW_HEADER.format(title='noise', messages='', solver='SPARSE 1.3')
+    spectrum = np.array([(f, 10*f, 20*f) for f in frequencies], dtype='f8')
+    stdout = (
+        header.replace('Operating Point', 'Noise Spectral Density Curves') +
+        'Flags: real\nNo. Variables: 3\nNo. Points: 0       \nVariables:\nNo. of Data Columns : 3  \n'
+        '\t0\tfrequency\tfrequency\tgrid=3\n'
+        '\t1\tonoise_spectrum\tvoltage-density\n'
+        f'\t2\tinoise_spectrum\t{input_type}-density\n'
+        'Binary:\n'
+    ).encode('utf-8') + spectrum.tobytes()
+    if totals:
+        stdout += (
+            # The second plot starts at the title
+            header[header.index('Title:'):].replace('Operating Point', 'Integrated Noise') +
+            'Flags: real\nNo. Variables: 2\nNo. Points: 0       \nVariables:\nNo. of Data Columns : 2  \n'
+            '\t0\tv(onoise_total)\tvoltage\n'
+            f'\t1\t{"v" if input_type == "voltage" else "i"}(inoise_total)\t{input_type}\n'
+            'Binary:\n'
+        ).encode('utf-8') + np.array((3., 4.), dtype='f8').tobytes()
+    return stdout
+
+@pytest.mark.parametrize('input_type', ['voltage', 'current'])
+def test_noise(input_type):
+    frequencies = (1., 10., 100.)
+    plots = RawFile.read_plots(make_noise_stdout(frequencies, input_type), [3, 1])
+    assert [plot.plot_name for plot in plots] == ['Noise Spectral Density Curves', 'Integrated Noise']
+    assert [plot.circuit_name for plot in plots] == ['noise']*2
+    assert [float(plot.temperature) for plot in plots] == [30]*2
+    assert plots[-1].unread_data == b''
+
+    plots[-1].simulation = 'simulation'
+    analysis = plots[-1].to_analysis()
+    spectrum = analysis.spectrum
+    # The input noise is a current for a current source
+    input_total = analysis.nodes if input_type == 'voltage' else analysis.branches
+    input_spectrum = spectrum.nodes if input_type == 'voltage' else spectrum.branches
+    assert analysis.simulation == spectrum.simulation == 'simulation'
+    assert analysis.frequency is None
+    assert float(analysis.nodes['onoise_total'][0]) == 3
+    assert float(input_total['inoise_total'][0]) == 4
+    assert list(np.array(spectrum.frequency)) == list(frequencies)
+    assert list(np.array(spectrum.nodes['onoise_spectrum'])) == [10, 100, 1000]
+    assert list(np.array(input_spectrum['inoise_spectrum'])) == [20, 200, 2000]
+
+def test_noise_single_frequency():
+    # There is no integrated noise
+    plots = RawFile.read_plots(make_noise_stdout([10.], totals=False), [1])
+    plots[-1].simulation = 'simulation'
+    analysis = plots[-1].to_analysis()
+    assert list(np.array(analysis.frequency)) == [10]
+    assert analysis.spectrum is analysis
+    assert list(np.array(analysis.onoise_spectrum)) == [100]
+
+####################################################################################################
+
 @pytest.mark.skipif(shutil.which('ngspice') is None, reason='ngspice is not installed')
 class TestSubprocess:
 
@@ -130,3 +187,67 @@ class TestSubprocess:
         analysis = self.simulation().dc_sensitivity('V(out)')
         # V(out) = Vinput/2
         assert float(analysis.elements['vinput'][0]) == pytest.approx(.5)
+
+####################################################################################################
+
+def has_ngspice_shared():
+    try:
+        Simulator.factory(simulator='ngspice-shared')
+        return True
+    except Exception:
+        return False
+
+@pytest.mark.skipif(
+    shutil.which('ngspice') is None or not has_ngspice_shared(),
+    reason='ngspice and its shared library are not installed',
+)
+class TestNoiseSimulation:
+
+    """Compare the noise analysis of the subprocess and shared library simulators."""
+
+    def noise(self, simulator, current=False, **kwargs):
+        circuit = Circuit('RC noise')
+        if current:
+            circuit.SinusoidalCurrentSource('input', circuit.gnd, 'inp', ac_magnitude=1)
+        else:
+            circuit.SinusoidalVoltageSource('input', 'inp', circuit.gnd, ac_magnitude=1)
+        circuit.R(1, 'inp', 'out', 1@u_kOhm)
+        circuit.R(2, 'out', circuit.gnd, 1@u_kOhm)
+        circuit.C(1, 'out', circuit.gnd, 1@u_uF)
+        simulation = Simulator.factory(simulator=simulator).simulation(
+            circuit, temperature=25, nominal_temperature=25)
+        parameters = dict(
+            output_node='out', ref_node=0, src='Iinput' if current else 'Vinput',
+            variation='dec', points=5, start_frequency=1, stop_frequency=1000,
+        )
+        return simulation.noise(**(parameters | kwargs))
+
+    @staticmethod
+    def assert_same(analysis1, analysis2):
+        for attribute in ('nodes', 'branches'):
+            waveforms1, waveforms2 = [getattr(x, attribute) for x in (analysis1, analysis2)]
+            assert waveforms1.keys() == waveforms2.keys()
+            for name in waveforms1:
+                np.testing.assert_allclose(np.array(waveforms1[name]), np.array(waveforms2[name]), rtol=1e-9)
+
+    @pytest.mark.parametrize('kwargs', [
+        dict(),
+        dict(points_per_summary=1),
+        dict(current=True),
+        dict(current=True, points_per_summary=1),
+        dict(stop_frequency=1),
+    ])
+    def test_same_as_shared(self, kwargs):
+        subprocess = self.noise('ngspice-subprocess', **kwargs)
+        shared = self.noise('ngspice-shared', **kwargs)
+        self.assert_same(subprocess, shared)
+        self.assert_same(subprocess.spectrum, shared.spectrum)
+        np.testing.assert_allclose(np.array(subprocess.spectrum.frequency), np.array(shared.spectrum.frequency))
+
+    @pytest.mark.parametrize('simulator', ['ngspice-subprocess', 'ngspice-shared'])
+    def test_value(self, simulator):
+        # Thermal noise of R1 // R2 = 500 Ohm at 25 C
+        spectrum = self.noise(simulator).spectrum
+        density = np.sqrt(4 * 1.380649e-23 * 298.15 * 500)
+        assert float(spectrum.onoise_spectrum[0]) == pytest.approx(density, rel=1e-3)
+        assert len(spectrum.frequency) == len(spectrum.onoise_spectrum) == 16
