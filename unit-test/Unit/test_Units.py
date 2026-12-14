@@ -119,7 +119,7 @@ class TestUnits(unittest.TestCase):
         self.assertEqual(kilo(6) / 3, kilo(2))
         self.assertEqual(3 * kilo(2), kilo(6))
 
-        self.assertEqual(kilo(2)**3, kilo(8))
+        self.assertEqual(kilo(2)**3, giga(8))
 
         self.assertTrue(kilo(1) < kilo(2))
         self.assertTrue(kilo(1) <= kilo(1))
@@ -317,7 +317,7 @@ class TestUnits(unittest.TestCase):
         array = np.power(array1, power)
         print(array)
         self.assertEqual(array.unit, u_V(0).unit.power(power))
-        self._test_unit_values(array, np.power(np_array1, power))
+        np_test.assert_allclose(array.as_ndarray(True), np.power(np_true_array1, power))
 
     ##############################################
 
@@ -384,6 +384,64 @@ class TestUnits(unittest.TestCase):
         result = np.array(other)
         result *= volts
         np_test.assert_allclose(result, other * array)
+
+    ##############################################
+
+    def test_power(self):
+
+        volt = u_V(1).unit
+        volt2 = (u_V(1) * u_V(1)).unit
+
+        def check(value, expected, unit):
+            self.assertAlmostEqual(float(value) / expected, 1, places=12)
+            self.assertEqual(value.unit, unit)
+
+        value = 2@u_mV
+        check(value**2, 4e-6, volt2)
+        check(value**2., 4e-6, volt2)
+        check(value**-1, 500, volt.reciprocal())
+        check((value**2)**.5, 2e-3, volt)
+        check((20@u_mA)**2 * (1@u_kΩ), .4, u_W(1).unit)
+        check((2@u_ms)**-1, 500, u_Hz(1).unit)
+
+        alias = value
+        value **= 2
+        check(value, 4e-6, volt2)
+        check(alias, 2e-3, volt)
+
+    ##############################################
+
+    def test_numpy_power(self):
+
+        array = np.array([2., 3., 5.])
+        volt = u_V(1).unit
+        volt2 = (u_V(1) * u_V(1)).unit
+
+        def check(values, expected, unit):
+            np_test.assert_allclose(values.as_ndarray(True), expected, rtol=1e-12)
+            self.assertEqual(values.unit, unit)
+
+        for unit, scale in ((u_V, 1), (u_mV, 1e-3)):
+            true_array = array * scale
+            values = unit(array.copy())
+            check(values**2, true_array**2, volt2)
+            check(values**2., true_array**2, volt2)
+            check(np.power(values, 2), true_array**2, volt2)
+            check(values**3, true_array**3, volt.power(3))
+            check(values**-1, 1 / true_array, volt.reciprocal())
+            check(np.sqrt(values**2) + values, 2 * true_array, volt)
+            check(np.var(values), np.var(true_array), volt2)
+            check(np.std(values), np.std(true_array), volt)
+
+            # in place
+            for power in (2, 3):
+                result = unit(array.copy())
+                result **= power
+                check(result, true_array**power, volt.power(power))
+
+        result = u_mV(array * 1000)
+        result -= u_V(np.ones(3))
+        check(result, array - 1, volt)
 
 ####################################################################################################
 

@@ -201,7 +201,11 @@ class SiDerivedUnit:
     def __init__(self, string=None, powers=None):
         if powers is not None:
             self._powers = self.new_powers()
-            self._powers.update(powers)
+            # The units are compared using their hash, thus 2.0 must be the same as 2
+            self._powers.update({
+                unit: int(power) if power == int(power) else power
+                for unit, power in powers.items()
+            })
         elif string is not None:
             self._powers = self.parse_si(string)
         else:
@@ -1194,16 +1198,15 @@ class UnitValue:   # numbers.Real
     ##############################################
 
     def __pow__(self, exponent):
-        """self**exponent; should promote to float or complex when necessary."""
-        new_obj = self.clone()
-        new_obj._value **= float(exponent)
-        return new_obj
+        """self**exponent; should promote to float or complex when necessary.
 
-    ##############################################
-
-    def __ipow__(self, exponent):
-        self._value **= float(exponent)
-        return self
+        The result has no prefix, e.g. (2@u_mV)**2 is 4e-6 V^2.
+        """
+        # There is no __ipow__ since the unit changes
+        value = float(self)**float(exponent)
+        if self.unit.is_unit_less:
+            return self.simple_value(value)
+        return self.unit.power(exponent, True).new_value(value)
 
     ##############################################
 
@@ -1657,12 +1660,14 @@ class UnitValues(np.ndarray):
                         else:
                             args.append(input_.as_ndarray(True))
                 elif left_has_unit:
-                    # e.g. waveform * 2, keep the prefix
                     if ufunc == np.power:
                         prefixed_unit = self.unit.power(right, True)
-                    elif not (ufunc == np.multiply or is_division):
+                        args = [self.as_ndarray(True), right]
+                    elif ufunc == np.multiply or is_division:
+                        # e.g. waveform * 2, keep the prefix
+                        args = [self.as_ndarray(), right]
+                    else:
                         raise NotImplementedError
-                    args = [self.as_ndarray(), right]
                 elif ufunc == np.multiply:
                     # e.g. 2 * waveform, keep the prefix
                     args = [left, self.as_ndarray()]
@@ -1708,6 +1713,10 @@ class UnitValues(np.ndarray):
             results = tuple(( result if output is None else output )
                             for result, output in zip(results, outputs))
         else:
+            for output in outputs:
+                if isinstance(output, UnitValues):
+                    # e.g. waveform **= 2
+                    output._prefixed_unit = prefixed_unit
             results = tuple(( UnitValues.from_ndarray(np.asarray(result), prefixed_unit) if output is None else output )
                             for result, output in zip(results, outputs))
 
