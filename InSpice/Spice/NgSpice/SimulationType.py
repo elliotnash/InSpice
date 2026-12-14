@@ -84,7 +84,7 @@ SIMULATION_TYPE[27] = (
     'charge',
 )
 
-LAST_VERSION = 46   # released on May 12, 2024
+LAST_VERSION = 47   # released on August 11, 2026
 
 for version in range(28, LAST_VERSION +1):
     SIMULATION_TYPE[version] = SIMULATION_TYPE[27]
