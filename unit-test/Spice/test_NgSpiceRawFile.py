@@ -125,3 +125,8 @@ class TestSubprocess:
         analysis = self.simulation().transient(step_time=10@u_us, end_time=1@u_ms)
         assert float(analysis.time[-1]) == pytest.approx(1e-3)
         assert np.array(analysis.out).max() == pytest.approx(1.5, rel=1e-2)
+
+    def test_dc_sensitivity(self):
+        analysis = self.simulation().dc_sensitivity('V(out)')
+        # V(out) = Vinput/2
+        assert float(analysis.elements['vinput'][0]) == pytest.approx(.5)
