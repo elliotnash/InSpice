@@ -38,8 +38,10 @@ Header
 
     Doing analysis at TEMP = 25.000000 and TNOM = 25.000000
 
+    Using SPARSE 1.3 as Direct Linear Solver
     Title: 230V Rectifier
     Date: Thu Jun  4 23:40:58  2015
+    Command: ngspice-47, Build Tue Aug 11 00:00:00 UTC 2026
     Plotname: Transient Analysis
     Flags: real
     No. Variables: 6
@@ -51,6 +53,8 @@ Header
             ...
             5       i(vinput)       current
     Binary:
+
+The *Using ... as Direct Linear Solver* and *Command* lines are only written since ngspice 44.
 
 Operating Point
 Node voltages and source branch currents:
@@ -198,12 +202,12 @@ class RawFile(RawFileAbc):
 
         self.circuit_name = self._read_header_field_line(header_line_iterator, 'Circuit')
         self.temperature, self.nominal_temperature = self._read_temperature_line(header_line_iterator)
-        self.warnings = [self._read_header_field_line(header_line_iterator, 'Warning')
-                         for i in range(stdout.count(b'Warning'))]
+        self.warnings, self.title = self._read_messages_and_title(header_line_iterator)
         for warning in self.warnings:
-            self._logger.warn(warning)
-        self.title = self._read_header_field_line(header_line_iterator, 'Title')
+            self._logger.warning(warning)
         self.date = self._read_header_field_line(header_line_iterator, 'Date')
+        # Skip the simulator version, which is written since ngspice 44
+        header_line_iterator = (line for line in header_line_iterator if not line.startswith(b'Command:'))
         self.plot_name = self._read_header_field_line(header_line_iterator, 'Plotname')
         self.flags = self._read_header_field_line(header_line_iterator, 'Flags')
         self.number_of_variables = int(self._read_header_field_line(header_line_iterator, 'No. Variables'))
@@ -213,6 +217,30 @@ class RawFile(RawFileAbc):
         self._read_header_variables(header_line_iterator)
 
         return raw_data
+
+    ##############################################
+
+    def _read_messages_and_title(self, header_line_iterator):
+
+        """ Read the messages printed by the analysis up to the title of the raw file.
+
+        Ngspice prints a varying set of messages here, e.g. the name of the linear solver since
+        version 44. Only the warnings are relevant, thus the other ones are just logged.
+
+        Return the list of warnings and the title.
+        """
+
+        warnings = []
+        for line in header_line_iterator:
+            line = line.decode('utf-8')
+            label, _, value = line.partition(':')
+            if label == 'Title':
+                return warnings, value.strip()
+            elif label == 'Warning':
+                warnings.append(value.strip())
+            elif line:
+                self._logger.debug(line)
+        raise NameError("Title was not found in the header")
 
     ##############################################
 
