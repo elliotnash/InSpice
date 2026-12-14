@@ -1613,7 +1613,7 @@ class UnitValues(np.ndarray):
                 if isinstance(other, UnitValues):
                     nd_other = nd_other.as_ndarray()
                 elif isinstance(other, UnitValue):
-                    nd_other = float(nd_other)
+                    nd_other = nd_other.value   # float() would apply the scale of other again
                 args.append(nd_other)
             else:
                 raise ValueError

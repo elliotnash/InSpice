@@ -319,6 +319,32 @@ class TestUnits(unittest.TestCase):
         self.assertEqual(array.unit, u_V(0).unit.power(power))
         self._test_unit_values(array, np.power(np_array1, power))
 
+    ##############################################
+
+    def assert_values(self, values, expected, unit):
+        self.assertIsInstance(values, UnitValues)
+        self.assertEqual(str(values.prefixed_unit), str(unit))
+        np_test.assert_allclose(np.array(values), expected, rtol=1e-12)
+
+    ##############################################
+
+    def test_numpy_prefix(self):
+
+        array = np.array([1., 2., 4.])
+        volts = u_V(array)
+        millivolts = u_mV(array)
+
+        # value with another prefix
+        self.assert_values(volts + 500@u_mV, array + .5, 'V')
+        self.assert_values(volts - 500@u_mV, array - .5, 'V')
+        self.assert_values(millivolts + 1@u_V, array + 1000, 'mV')
+        self.assert_values(millivolts + 1@u_mV, array + 1, 'mV')
+        self.assert_values(np.maximum(volts, 3000@u_mV), [3, 3, 4], 'V')
+        self.assertEqual(list(volts > 1500@u_mV), [False, True, True])
+        self.assertEqual(list(millivolts < 2@u_mV), [True, False, False])
+        with self.assertRaises(UnitError):
+            volts + 1@u_mA
+
 ####################################################################################################
 
 if __name__ == '__main__':
