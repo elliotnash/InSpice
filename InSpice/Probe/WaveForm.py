@@ -49,7 +49,7 @@ _module_logger = logging.getLogger(__name__)
 
 ####################################################################################################
 
-from InSpice.Unit.Unit import UnitValues
+from InSpice.Unit.Unit import PrefixedUnit, UnitValues
 
 ####################################################################################################
 
@@ -91,8 +91,8 @@ class WaveForm(UnitValues):
 
     @classmethod
     def from_array(cls, name, array, title=None, abscissa=None):
-        # Fixme: ok ???
-        obj = cls(name, None, array.shape, title=title, abscissa=abscissa)
+        # Use the unitless unit, since the operations on UnitValues require a unit
+        obj = cls(name, PrefixedUnit(), array.shape, title=title, abscissa=abscissa)
         obj[...] = array[...]
         return obj
 

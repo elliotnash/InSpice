@@ -161,6 +161,24 @@ class TestNoiseAnalysis(unittest.TestCase):
 
 ####################################################################################################
 
+class TestUnitLessWaveForm(unittest.TestCase):
+
+    """The noise densities have no unit."""
+
+    def test(self):
+        array = np.arange(1., 5)
+        waveform = WaveForm.from_array('foo', array)
+        self.assertEqual(waveform.name, 'foo')
+        np_test.assert_array_equal(np.array(waveform), array)
+        self.assertEqual(float(waveform[0]), 1)
+        self.assertEqual([float(x) for x in waveform], list(array))
+        self.assertEqual(float(waveform.max()), 4)
+        np_test.assert_array_equal(np.array(waveform[1:3]), array[1:3])
+        np_test.assert_array_equal(np.array(waveform * 2), array * 2)
+        np_test.assert_array_equal(np.array(waveform + waveform), array * 2)
+
+####################################################################################################
+
 if __name__ == '__main__':
 
     unittest.main()
